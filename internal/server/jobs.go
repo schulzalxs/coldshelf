@@ -83,8 +83,12 @@ func (m *jobManager) Start(input ScanRequest) (ScanJob, error) {
 		if name == "" {
 			name = filepath.Base(root)
 		}
+		mediaTags, err := volume.SerialTags(ctx, root, input.Tags)
+		if err != nil {
+			return ScanJob{}, err
+		}
 		drive, err := m.catalog.CreateDrive(ctx, catalog.NewDrive{
-			Fingerprint: identity, Name: name, SourcePath: root, Location: input.Location, Notes: input.Notes, Tags: input.Tags,
+			Fingerprint: identity, Name: name, SourcePath: root, Location: input.Location, Notes: input.Notes, Tags: mediaTags,
 		})
 		if err != nil {
 			return ScanJob{}, err
@@ -93,6 +97,9 @@ func (m *jobManager) Start(input ScanRequest) (ScanJob, error) {
 	} else {
 		drive, err := m.catalog.ResolveDrive(ctx, driveID)
 		if err != nil {
+			return ScanJob{}, err
+		}
+		if _, err := volume.SerialTags(ctx, root, drive.Tags); err != nil {
 			return ScanJob{}, err
 		}
 		if err := volume.Check(drive.Fingerprint, identity); err != nil {

@@ -214,11 +214,19 @@ func scanCommand(args []string, stdout, stderr io.Writer) error {
 		if driveName == "" {
 			driveName = defaultDriveName(root)
 		}
+		var mediaTags []string
+		mediaTags, err = volume.SerialTags(ctx, root, splitTags(*tags))
+		if err != nil {
+			return err
+		}
 		drive, err = c.CreateDrive(ctx, catalog.NewDrive{
-			Fingerprint: identity, Name: driveName, SourcePath: root, Location: *location, Notes: *notes, Tags: splitTags(*tags),
+			Fingerprint: identity, Name: driveName, SourcePath: root, Location: *location, Notes: *notes, Tags: mediaTags,
 		})
 	}
 	if err != nil {
+		return err
+	}
+	if _, err := volume.SerialTags(ctx, root, drive.Tags); err != nil {
 		return err
 	}
 	if err := volume.Check(drive.Fingerprint, identity); err != nil {

@@ -30,3 +30,18 @@ func TestSVGIsValidAndEscaped(t *testing.T) {
 		t.Fatalf("label did not escape content")
 	}
 }
+
+func TestStableDiskLabel(t *testing.T) {
+	d := catalog.Drive{ID: "old", Name: "Disk", Tags: []string{"serial:SAMPLE-42"}}
+	first, err := label.SVG(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.ID = "new"
+	d.FileCount = 12345
+	d.Fingerprint = "volume:new"
+	second, err := label.SVG(d)
+	if err != nil || !bytes.Equal(first, second) || !bytes.Contains(first, []byte("SAMPLE-42")) {
+		t.Fatal("unstable label", err)
+	}
+}

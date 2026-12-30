@@ -43,3 +43,28 @@ func Check(saved, current string) error {
 	}
 	return nil
 }
+
+// SerialTags records a Linux single-disk identifier when available. VM shares,
+// storage pools and containers without tools require manual identification.
+func SerialTags(ctx context.Context, root string, tags []string) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	current := diskSerial(ctx, root)
+	var saved string
+	for _, t := range tags {
+		if strings.HasPrefix(t, "serial:") {
+			value := strings.TrimSpace(strings.TrimPrefix(t, "serial:"))
+			if value == "" || saved != "" {
+				return nil, fmt.Errorf("specify one disk serial")
+			}
+			saved = value
+		}
+	}
+	if current != "" && saved != "" && !strings.EqualFold(current, saved) {
+		return nil, fmt.Errorf("different disk serial detected")
+	}
+	if current != "" && saved == "" {
+		tags = append(tags, "serial:"+current)
+	}
+	return tags, nil
+}

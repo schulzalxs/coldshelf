@@ -43,7 +43,7 @@ function formatDate(value) {
 function escapeHTML(value = "") {
   const node = document.createElement("span");
   node.textContent = value;
-  return node.innerHTML;
+  return node.innerHTML.replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 }
 
 function fileIcon(kind, extension = "") {
@@ -88,7 +88,8 @@ function showView(name) {
   $$(".view").forEach((view) => view.classList.toggle("active", view.id === `view-${name}`));
   $$(".nav-item").forEach((button) => button.classList.toggle("active", button.dataset.view === name));
   if (name === "search") setTimeout(() => $("#search-stage-input").focus(), 60);
-  if (name === "duplicates") loadDuplicates();
+  if (name === "duplicates") initDuplicates();
+  if (name === "compare") initComparison();
   history.replaceState(null, "", `#${name}`);
 }
 
@@ -98,6 +99,9 @@ async function loadLibrary() {
       api("/api/drives"), api("/api/stats"), api("/api/extensions"),
     ]);
     state.drives = drives;
+    folderCache.clear();
+    if ($("#view-duplicates").classList.contains("active")) initDuplicates();
+    if ($("#view-compare").classList.contains("active")) initComparison();
     state.stats = stats;
     renderStats(stats);
     renderDrives(drives);
@@ -172,6 +176,10 @@ async function runSearch(query) {
       <td class="path-cell"><span class="path-content"><span class="path-text" title="${escapeHTML(hit.path)}">${escapeHTML(hit.path)}</span><button type="button" class="copy-path-button" data-copy-path-index="${index}">Copy</button></span></td>
       <td>${hit.kind === "file" ? formatBytes(hit.size) : "—"}</td><td>${formatDate(hit.modified_at)}</td>
     </tr>`).join("") : `<tr class="empty-row"><td colspan="5">Nothing matched. Try fewer or shorter words.</td></tr>`;
+    body.querySelectorAll("tr .file-name").forEach((cell, i) => {
+      const hit = hits[i];
+      cell.replaceWith(action(cell.textContent, () => hit.kind === "directory" ? openDrive(hit.drive_id, hit.path) : showCopies(hit)));
+    });
     body.querySelectorAll("[data-result-drive]").forEach((button) => button.addEventListener("click", () => openDrive(button.dataset.resultDrive)));
     body.querySelectorAll("[data-copy-path-index]").forEach((button) => {
       const index = Number(button.dataset.copyPathIndex);
@@ -190,6 +198,8 @@ async function openDrive(id, path = "") {
   if (!drive) return;
   state.selectedDrive = drive;
   state.currentPath = path;
+  $("#disk-serial").textContent = diskSerial(drive) || "Unknown";
+  expanded = new Set([""]);
   $("#drive-title").textContent = drive.name;
   $("#drive-id").textContent = "Offline drive · " + drive.id;
   $("#drive-meta").textContent = `${formatCount(drive.file_count)} files · ${formatBytes(drive.total_bytes)} · ${drive.tags.length ? drive.tags.join(" · ") : "untagged"}`;
@@ -202,24 +212,6 @@ async function openDrive(id, path = "") {
   $("#history-panel").classList.add("hidden");
   showView("drive");
   await Promise.all([loadEntries(path), loadSnapshots()]);
-}
-
-async function loadEntries(path = "") {
-  const drive = state.selectedDrive;
-  if (!drive) return;
-  state.currentPath = path;
-  renderBreadcrumbs(path);
-  const body = $("#entry-results");
-  try {
-    const entries = await api(`/api/drives/${encodeURIComponent(drive.id)}/entries?path=${encodeURIComponent(path)}&limit=1000`);
-    body.innerHTML = entries.length ? entries.map((entry) => `<tr class="${entry.kind === "directory" ? "clickable" : ""}" ${entry.kind === "directory" ? `data-entry-path="${escapeHTML(entry.path)}"` : ""}>
-      <td><span class="file-name"><span class="file-icon">${fileIcon(entry.kind, entry.extension)}</span>${escapeHTML(entry.name)}</span></td>
-      <td>${entry.kind}</td><td>${entry.kind === "file" ? formatBytes(entry.size) : "—"}</td><td>${formatDate(entry.modified_at)}</td><td class="hash-cell" title="${escapeHTML(entry.hash)}">${escapeHTML(entry.hash || "—")}</td>
-    </tr>`).join("") : `<tr class="empty-row"><td colspan="5">This folder is empty in the selected snapshot.</td></tr>`;
-    body.querySelectorAll("[data-entry-path]").forEach((row) => row.addEventListener("click", () => loadEntries(row.dataset.entryPath)));
-  } catch (error) {
-    body.innerHTML = `<tr class="empty-row"><td colspan="5">${escapeHTML(error.message)}</td></tr>`;
-  }
 }
 
 function renderBreadcrumbs(current) {
@@ -255,15 +247,6 @@ async function compareSnapshots(from, to) {
   } catch (error) { target.innerHTML = `<p class="subtle">${escapeHTML(error.message)}</p>`; }
 }
 
-async function loadDuplicates() {
-  const target = $("#duplicate-list");
-  target.innerHTML = '<div class="empty-card"><p>Checking full SHA-256 fingerprints…</p></div>';
-  try {
-    const groups = await api("/api/duplicates?limit=100");
-    target.innerHTML = groups.length ? groups.map((group) => `<article class="duplicate-group"><div class="duplicate-group-head"><strong>${escapeHTML(group.hash.slice(0, 27))}…</strong><span>${formatBytes(group.size)} each · ${group.files.length} copies</span></div>${group.files.map((file) => `<div class="duplicate-file"><strong>${escapeHTML(file.drive_name)}</strong><span title="${escapeHTML(file.path)}">${escapeHTML(file.path)}</span></div>`).join("")}</article>`).join("") : '<div class="empty-card"><h3>No exact duplicates yet.</h3><p>Choose “Full SHA-256” during a scan to prove which files are byte-for-byte identical.</p></div>';
-  } catch (error) { target.innerHTML = `<div class="empty-card"><p>${escapeHTML(error.message)}</p></div>`; }
-}
-
 function openScanDialog(drive = null) {
   const dialog = $("#scan-dialog");
   $("#scan-form").reset();
@@ -271,6 +254,8 @@ function openScanDialog(drive = null) {
   $("#scan-name").value = drive?.name || "";
   $("#scan-location").value = drive?.location || "";
   $("#scan-path").value = drive?.source_path || "";
+  $("#scan-serial").value = drive ? diskSerial(drive) : "";
+  $("#scan-serial").disabled = Boolean(drive);
   $("#scan-name").disabled = Boolean(drive);
   $("#scan-progress").classList.add("hidden");
   $("#start-scan").disabled = false;
@@ -287,6 +272,8 @@ async function submitScan(event) {
     tags: $("#scan-tags").value.split(",").map((tag) => tag.trim()).filter(Boolean),
     hash_mode: $("#scan-hash").value,
   };
+  const serial = $("#scan-serial").value.trim();
+  if (serial && !payload.drive_id) payload.tags.push("serial:" + serial);
   $("#start-scan").disabled = true;
   $("#scan-progress").classList.remove("hidden");
   try {
@@ -352,7 +339,8 @@ function bindEvents() {
   });
 }
 
+bindExplorer();
 bindEvents();
 loadLibrary();
 const initialView = location.hash.slice(1);
-if (["dashboard", "search", "duplicates"].includes(initialView)) showView(initialView);
+if (["dashboard", "search", "duplicates", "compare"].includes(initialView)) showView(initialView);

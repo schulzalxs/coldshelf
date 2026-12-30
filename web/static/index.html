@@ -9,6 +9,8 @@
     <title>ColdShelf — know which unplugged drive holds your file</title>
     <link rel="icon" href="/mark.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/explorer.css" />
+    <script src="/explorer.js" defer></script>
     <script src="/app.js" defer></script>
   </head>
   <body>
@@ -31,6 +33,7 @@
           <button class="nav-item" data-view="duplicates">
             <span class="nav-icon" aria-hidden="true">◫</span><span>Exact duplicates</span>
           </button>
+          <button class="nav-item" data-view="compare"><span class="nav-icon" aria-hidden="true">⇄</span><span>Compare folders</span></button>
         </nav>
 
         <div class="sidebar-section">
@@ -54,6 +57,11 @@
           </label>
           <button id="scan-button" class="button primary"><span aria-hidden="true">＋</span> Scan a drive</button>
         </header>
+        <nav class="small-nav" aria-label="Catalog sections">
+          <button class="plain" data-view="dashboard">Library</button>
+          <button class="plain" data-view="duplicates">Duplicates</button>
+          <button class="plain" data-view="compare">Compare folders</button>
+        </nav>
 
         <section id="view-dashboard" class="view active" aria-labelledby="dashboard-title">
           <div class="hero-row">
@@ -115,19 +123,43 @@
             <div><span>Physical location</span><strong id="drive-location">Not recorded</strong></div>
             <div><span>Last snapshot</span><strong id="drive-last-scan">Never</strong></div>
             <div><span>Filesystem UUID</span><strong id="drive-volume">—</strong></div>
+            <div><span>Disk serial</span><strong id="disk-serial"></strong><button class="text-button" id="edit-medium">Edit identity</button></div>
             <div><span>Catalog ID</span><strong id="drive-catalog-id">—</strong></div>
           </div>
           <div class="browser-toolbar">
             <div id="breadcrumbs" class="breadcrumbs"></div>
             <div><button id="show-history" class="button ghost">Snapshot history</button></div>
           </div>
+          <div class="tools">
+            <div class="switch" id="modes"><button aria-pressed="true">List</button><button aria-pressed="false">Tree</button><button aria-pressed="false">Treemap</button></div>
+            <span id="folder-summary" class="subtle"></span>
+            <button class="button secondary" id="compare-here">Compare this folder</button>
+          </div>
+          <div id="space-map" hidden></div>
+          <div id="explorer"><aside id="folder-tree" hidden aria-label="Folder tree"></aside><div class="file-pane">
           <div class="table-wrap"><table><thead><tr><th>Name</th><th>Type</th><th>Size</th><th>Modified</th><th>Fingerprint</th></tr></thead><tbody id="entry-results"></tbody></table></div>
+          <div id="file-pages" class="pager"></div></div></div>
           <div id="history-panel" class="panel history-panel hidden"></div>
         </section>
 
         <section id="view-duplicates" class="view" aria-labelledby="duplicates-title">
           <div class="page-heading"><p class="eyebrow">Byte-for-byte certainty</p><h1 id="duplicates-title">Exact duplicates</h1><p>Only files with complete SHA-256 hashes appear here. Quick fingerprints are deliberately excluded.</p></div>
+          <div class="tools">
+            <select id="dup-scope" aria-label="Group filter"><option value="within">Repeated on one medium</option><option value="across">Across media</option><option value="all">All repeated hashes</option></select>
+            <select id="dup-drive" aria-label="Limit to one catalog"></select>
+            <span class="subtle" id="dup-count"></span>
+          </div>
+          <p class="subtle">Copies across disks may be intentional. Without a serial, we group by volume UUID or catalog ID. Overlapping scan roots may count the same file twice.</p>
           <div id="duplicate-list" class="duplicate-list"></div>
+        </section>
+        <section id="view-compare" class="view" aria-labelledby="compare-heading">
+          <div class="page-heading"><p class="eyebrow">Latest snapshots</p><h1 id="compare-heading">Compare folders</h1>
+          <p>Choose two roots. Everything above them is ignored. Each relative path is checked by size and full SHA-256.</p></div>
+          <form id="compare-form" class="panel">
+            <div id="roots"></div>
+            <div class="tools"><button class="button primary">Compare</button><button type="button" class="button ghost" id="swap">⇄ Swap sides</button></div>
+          </form>
+          <div id="report" aria-live="polite"></div>
         </section>
       </main>
     </div>
@@ -142,6 +174,7 @@
           <label><span>Drive name</span><input id="scan-name" name="name" placeholder="Archive 01" /></label>
           <label><span>Physical location</span><input id="scan-location" name="location" placeholder="Blue case · shelf B" /></label>
         </div>
+        <label><span>Disk serial · optional</span><input id="scan-serial" maxlength="96" placeholder="Auto-detect on supported Linux hosts" /></label>
         <label><span>Tags</span><input id="scan-tags" name="tags" placeholder="video, client-work, 2025" /></label>
         <label><span>Fingerprinting</span><select id="scan-hash" name="hash_mode"><option value="none">Metadata only — fastest</option><option value="quick">Quick fingerprint — first + last 64 KB</option><option value="full">Full SHA-256 — exact duplicates</option></select></label>
         <div id="scan-progress" class="scan-progress hidden"><div><span id="scan-progress-label">Preparing scan…</span><strong id="scan-progress-count">0 files</strong></div><div class="progress-track"><span></span></div></div>
@@ -150,5 +183,16 @@
     </dialog>
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <dialog class="scan-dialog" id="medium-dialog"><form id="medium-form">
+      <div class="dialog-head"><h2>Disk identity</h2><button type="button" class="icon-button" data-dismiss>×</button></div>
+      <label><span>Hardware serial</span><input id="serial" maxlength="96" /></label>
+      <p class="dialog-copy">Use the same serial for every root on one physical disk. Leave blank for a storage pool. A reformat needs a new catalog entry.</p>
+      <label class="retire"><input type="checkbox" id="retired"/> Exclude this catalog from copy counts after reformatting or disposal</label>
+      <div class="dialog-actions"><button class="button primary">Save identity</button></div>
+    </form></dialog>
+    <dialog class="scan-dialog" id="copies-dialog">
+      <div class="dialog-head"><div><p class="eyebrow">Latest snapshots</p><h2>File locations</h2></div><button type="button" class="icon-button" data-dismiss>×</button></div>
+      <div id="locations"></div>
+    </dialog>
   </body>
 </html>

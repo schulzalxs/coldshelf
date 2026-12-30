@@ -2,6 +2,8 @@
 
 # ColdShelf
 
+[Catalog explorer · folder comparison · disk identity · local Docker builds](docs/EXPLORER.md)
+
 ### Know which unplugged drive holds your file.
 
 **A private, cross-platform catalog for external drives that spend most of their life on a shelf.**

@@ -24,10 +24,11 @@ import (
 )
 
 type Server struct {
-	catalog *catalog.Catalog
-	jobs    *jobManager
-	version string
-	handler http.Handler
+	comparing chan struct{}
+	catalog   *catalog.Catalog
+	jobs      *jobManager
+	version   string
+	handler   http.Handler
 }
 
 func New(c *catalog.Catalog, version string) (*Server, error) {
@@ -35,9 +36,12 @@ func New(c *catalog.Catalog, version string) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open embedded UI: %w", err)
 	}
-	s := &Server{catalog: c, jobs: newJobManager(c), version: version}
+	s := &Server{comparing: make(chan struct{}, 2), catalog: c, jobs: newJobManager(c), version: version}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", s.health)
+	mux.HandleFunc("GET /api/drives/{id}/folders", s.folders)
+	mux.HandleFunc("GET /api/copies", s.copies)
+	mux.HandleFunc("GET /api/compare", s.compare)
 	mux.HandleFunc("GET /api/stats", s.stats)
 	mux.HandleFunc("GET /api/drives", s.drives)
 	mux.HandleFunc("PATCH /api/drives/{id}", s.updateDrive)
