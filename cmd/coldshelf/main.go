@@ -23,6 +23,7 @@ import (
 	"github.com/CAOShurong/coldshelf/internal/label"
 	"github.com/CAOShurong/coldshelf/internal/scanner"
 	"github.com/CAOShurong/coldshelf/internal/server"
+	"github.com/CAOShurong/coldshelf/internal/volume"
 )
 
 var (
@@ -204,6 +205,7 @@ func scanCommand(args []string, stdout, stderr io.Writer) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	identity := volume.Detect(ctx, root)
 	var drive catalog.Drive
 	if *driveRef != "" {
 		drive, err = c.ResolveDrive(ctx, *driveRef)
@@ -213,10 +215,13 @@ func scanCommand(args []string, stdout, stderr io.Writer) error {
 			driveName = defaultDriveName(root)
 		}
 		drive, err = c.CreateDrive(ctx, catalog.NewDrive{
-			Name: driveName, SourcePath: root, Location: *location, Notes: *notes, Tags: splitTags(*tags),
+			Fingerprint: identity, Name: driveName, SourcePath: root, Location: *location, Notes: *notes, Tags: splitTags(*tags),
 		})
 	}
 	if err != nil {
+		return err
+	}
+	if err := volume.Check(drive.Fingerprint, identity); err != nil {
 		return err
 	}
 	writer, err := c.StartSnapshot(ctx, drive.ID, root, string(mode))
@@ -250,6 +255,11 @@ func scanCommand(args []string, stdout, stderr io.Writer) error {
 		_ = writer.Fail(err)
 		return err
 	}
+	if drive.Fingerprint != "" {
+		if err := volume.Check(drive.Fingerprint, volume.Detect(ctx, root)); err != nil {
+			return err
+		}
+	}
 	snapshot, err := writer.Complete()
 	if err != nil {
 		return err
@@ -261,6 +271,9 @@ func scanCommand(args []string, stdout, stderr io.Writer) error {
 			Snapshot catalog.Snapshot `json:"snapshot"`
 			Duration string           `json:"duration"`
 		}{drive, snapshot, time.Since(started).Round(time.Millisecond).String()})
+	}
+	if drive.Fingerprint != "" {
+		fmt.Fprintln(stdout, "Filesystem:", drive.Fingerprint)
 	}
 	fmt.Fprintf(stdout, "Cataloged %s\n  ID:         %s\n  Snapshot:   %d\n  Files:      %d\n  Folders:    %d\n  Size:       %s\n  Read errors: %d\n  Duration:   %s\n",
 		drive.Name, drive.ID, snapshot.ID, result.Files, result.Directories, humanBytes(result.Bytes), result.Errors, result.Duration.Round(time.Millisecond))

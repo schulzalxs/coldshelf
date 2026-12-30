@@ -100,3 +100,31 @@ func TestAPIAndSecurityBoundary(t *testing.T) {
 		t.Fatalf("search after API scan: %#v, %v", hits, err)
 	}
 }
+
+func TestRescanRejectsWrongVolume(t *testing.T) {
+	db, err := catalog.Open(filepath.Join(t.TempDir(), "catalog.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	srv, err := server.New(db, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	d, err := db.CreateDrive(t.Context(), catalog.NewDrive{Name: "sample", SourcePath: root, Fingerprint: "volume:11111111-2222-4444-8888-000000000001"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(server.ScanRequest{DriveID: d.ID, Path: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("POST", "http://127.0.0.1:4877/api/scans", bytes.NewReader(payload))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, req)
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "volume:1111") {
+		t.Fatalf("expected volume mismatch, got %d %s", w.Code, w.Body.String())
+	}
+}

@@ -202,3 +202,30 @@ func TestHumanBytes(t *testing.T) {
 		t.Fatalf("unexpected formatting: %s", got)
 	}
 }
+
+func TestRescanRejectsWrongVolume(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test.db")
+	root := t.TempDir()
+	db, err := catalog.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := db.CreateDrive(t.Context(), catalog.NewDrive{Name: "sample", SourcePath: root, Fingerprint: "volume:11111111-2222-4444-8888-000000000001"})
+	db.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = scanCommand([]string{"--db", path, "--drive", d.ID, root}, io.Discard, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "volume:1111") {
+		t.Fatalf("expected volume mismatch, got %v", err)
+	}
+	db, err = catalog.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	drive, err := db.GetDrive(t.Context(), d.ID)
+	if err != nil || drive.LatestSnapshotID != nil {
+		t.Fatalf("unexpected latest snapshot after rejection: %v, %v", drive.LatestSnapshotID, err)
+	}
+}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/CAOShurong/coldshelf/internal/catalog"
 	"github.com/CAOShurong/coldshelf/internal/scanner"
+	"github.com/CAOShurong/coldshelf/internal/volume"
 )
 
 type ScanRequest struct {
@@ -75,6 +76,7 @@ func (m *jobManager) Start(input ScanRequest) (ScanJob, error) {
 	}
 
 	ctx := context.Background()
+	identity := volume.Detect(ctx, root)
 	driveID := strings.TrimSpace(input.DriveID)
 	if driveID == "" {
 		name := strings.TrimSpace(input.Name)
@@ -82,7 +84,7 @@ func (m *jobManager) Start(input ScanRequest) (ScanJob, error) {
 			name = filepath.Base(root)
 		}
 		drive, err := m.catalog.CreateDrive(ctx, catalog.NewDrive{
-			Name: name, SourcePath: root, Location: input.Location, Notes: input.Notes, Tags: input.Tags,
+			Fingerprint: identity, Name: name, SourcePath: root, Location: input.Location, Notes: input.Notes, Tags: input.Tags,
 		})
 		if err != nil {
 			return ScanJob{}, err
@@ -93,6 +95,10 @@ func (m *jobManager) Start(input ScanRequest) (ScanJob, error) {
 		if err != nil {
 			return ScanJob{}, err
 		}
+		if err := volume.Check(drive.Fingerprint, identity); err != nil {
+			return ScanJob{}, err
+		}
+		identity = drive.Fingerprint
 		driveID = drive.ID
 	}
 
@@ -105,11 +111,11 @@ func (m *jobManager) Start(input ScanRequest) (ScanJob, error) {
 	m.jobs[jobID] = job
 	m.mu.Unlock()
 
-	go m.run(jobID, driveID, root, mode, input.Exclude)
+	go m.run(jobID, driveID, root, identity, mode, input.Exclude)
 	return m.Get(jobID)
 }
 
-func (m *jobManager) run(jobID, driveID, root string, mode scanner.HashMode, exclude []string) {
+func (m *jobManager) run(jobID, driveID, root, identity string, mode scanner.HashMode, exclude []string) {
 	ctx := context.Background()
 	m.update(jobID, func(job *ScanJob) { job.Status = "scanning" })
 
@@ -127,6 +133,9 @@ func (m *jobManager) run(jobID, driveID, root string, mode scanner.HashMode, exc
 		},
 		func(_ string, _ error) { writer.AddError() },
 	)
+	if scanErr == nil && identity != "" {
+		scanErr = volume.Check(identity, volume.Detect(ctx, root))
+	}
 	if scanErr != nil {
 		_ = writer.Fail(scanErr)
 		m.fail(jobID, scanErr)

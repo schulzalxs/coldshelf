@@ -196,6 +196,8 @@ async function openDrive(id, path = "") {
   $("#drive-location").textContent = drive.location || "Not recorded";
   $("#drive-last-scan").textContent = formatDate(drive.last_scanned_at);
   $("#drive-catalog-id").textContent = drive.id;
+  $("#drive-volume").textContent = drive.fingerprint?.startsWith("volume:")
+    ? drive.fingerprint.slice(7) : "Not identified";
   $("#drive-label").href = `/api/drives/${encodeURIComponent(id)}/label.svg`;
   $("#history-panel").classList.add("hidden");
   showView("drive");
