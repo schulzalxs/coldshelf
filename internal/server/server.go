@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -55,7 +56,11 @@ func New(c *catalog.Catalog, version string) (*Server, error) {
 	mux.HandleFunc("POST /api/scans", s.startScan)
 	mux.HandleFunc("GET /api/jobs/{id}", s.job)
 	mux.HandleFunc("GET /api/export", s.export)
-	mux.Handle("/", spaHandler(static))
+	ui, err := spaHandler(static)
+	if err != nil {
+		return nil, err
+	}
+	mux.Handle("/", ui)
 	s.handler = securityMiddleware(mux)
 	return s, nil
 }
@@ -285,29 +290,57 @@ func queryInt(r *http.Request, name string, fallback int) int {
 	return value
 }
 
-func spaHandler(static fs.FS) http.Handler {
+// Version embedded assets by content. A cached script from an earlier
+// binary must never replace the event bindings expected by newer HTML.
+func spaHandler(static fs.FS) (http.Handler, error) {
+	index, err := fs.ReadFile(static, "index.html")
+	if err != nil {
+		return nil, err
+	}
+	assets, err := fs.ReadDir(static, ".")
+	if err != nil {
+		return nil, err
+	}
+	for _, asset := range assets {
+		name := asset.Name()
+		if asset.IsDir() || name == "index.html" {
+			continue
+		}
+		data, err := fs.ReadFile(static, name)
+		if err != nil {
+			return nil, err
+		}
+		sum := sha256.Sum256(data)
+		old := fmt.Sprintf(`"/%s"`, name)
+		fresh := fmt.Sprintf(`"/%s?v=%x"`, name, sum[:8])
+		index = bytes.ReplaceAll(index, []byte(old), []byte(fresh))
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		clean := strings.TrimPrefix(filepath.ToSlash(filepath.Clean(r.URL.Path)), "/")
 		if clean == "." || clean == "" {
 			clean = "index.html"
 		}
-		data, err := fs.ReadFile(static, clean)
-		if err != nil {
-			clean = "index.html"
-			data, err = fs.ReadFile(static, clean)
-		}
-		if err != nil {
-			http.Error(w, "embedded UI is unavailable", http.StatusInternalServerError)
-			return
+		data := index
+		if clean != "index.html" {
+			asset, err := fs.ReadFile(static, clean)
+			if err == nil {
+				data = asset
+			} else if filepath.Ext(clean) == "" {
+				clean = "index.html"
+			} else {
+				http.NotFound(w, r)
+				return
+			}
 		}
 		if contentType := mime.TypeByExtension(filepath.Ext(clean)); contentType != "" {
 			w.Header().Set("Content-Type", contentType)
 		}
-		if clean != "index.html" {
-			w.Header().Set("Cache-Control", "public, max-age=3600")
+		w.Header().Set("Cache-Control", "no-cache")
+		if clean == "index.html" {
+			w.Header().Set("Cache-Control", "no-store")
 		}
 		http.ServeContent(w, r, clean, time.Time{}, bytes.NewReader(data))
-	})
+	}), nil
 }
 
 func securityMiddleware(next http.Handler) http.Handler {

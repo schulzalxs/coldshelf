@@ -96,7 +96,7 @@ function drawTree(tree) {
   const frag = document.createDocumentFragment();
   function visit(f,depth) {
     const row = el("div","","branch");
-    row.style.paddingLeft = depth * 13 + "px";
+    row.style.paddingLeft = Math.min(depth * 13, 65) + "px";
     const open = expanded.has(f.path);
     const toggle = action(open ? "▾" : "▸", () => {
       if (open) expanded.delete(f.path); else expanded.add(f.path);
@@ -125,7 +125,7 @@ function drawMap(here) {
   items.sort((a,b) => b.bytes - a.bytes);
   if (!items.length) { pane.append(el("p","No non-empty files here.")); return; }
   const canvas = el("div","","tiles"), legend = el("p","","map-caption");
-  const caption = "Area by size · Open a folder to zoom in. Use the path above to zoom out.";
+  const caption = "Area by size · Select a folder to zoom in. Use the path above to zoom out.";
   legend.textContent = caption;
   if (items.length > 80) {
     const tail = items.splice(79);
@@ -153,7 +153,16 @@ function drawMap(here) {
     place(entries.slice(i),sum-left,x+dx,y+dy,w-dx,h-dy);
   }
   place(items,here.bytes,0,0,100,100);
-  pane.append(canvas,legend);
+  const key = el("div","","map-key");
+  pane.append(canvas,key,legend);
+  // Some folders can be smaller than a single pixel at this zoom.
+  for (const [i,item] of items.slice(0,6).entries()) {
+    const tile = canvas.children[i];
+    const label = item.label || (item.path ? baseName(item.path) : "Files here");
+    const shortcut = action(label + " · " + formatBytes(item.bytes), () => tile.click());
+    shortcut.style.setProperty("--swatch",getComputedStyle(tile).backgroundColor);
+    key.append(shortcut);
+  }
 }
 
 function driveOptions(select,empty) {
@@ -194,6 +203,7 @@ function initDuplicates() {
 async function loadDuplicates(offset=0) {
   const req = ++duplicateRequest, list = $("#duplicate-list"), scope = $("#dup-scope").value;
   $("#dup-drive").disabled = scope === "across";
+  if (scope === "across") $("#dup-drive").value = "";
   const drive = scope === "across" ? "" : $("#dup-drive").value;
   list.textContent = "Checking full hashes…";
   try {
@@ -208,7 +218,7 @@ async function loadDuplicates(offset=0) {
       const name = el("div");
       name.append(el("strong",g.example),el("code",g.hash.slice(7,25)+"…"));
       row.append(name,el("span",formatBytes(g.size)),el("span",g.copies+" paths"),
-        el("span",g.media + (g.known === g.media ? " disks" : " media*")),el("span","→"));
+        el("span",g.media + (g.known === g.media ? (g.media === 1 ? " disk" : " disks") : " media*")),el("span","→"));
       list.append(row);
     }
     list.append(pager(offset,40,offset+40<total, n => loadDuplicates(n)));
@@ -221,26 +231,22 @@ function initComparison(first, path = "") {
   const roots = $("#roots");
   roots.replaceChildren();
   const choices = state.drives.filter(d => d.latest_snapshot_id && !d.tags.includes("retired"));
+  $("#compare-hint").textContent = choices.length === 1
+    ? "One active catalog. Choose two different folders within it."
+    : "Leave a folder blank to include the entire catalog.";
   for (const [side,label] of [["left","Source"],["right","Backup"]]) {
-    const node = el("div"), input = el("input"), drive = el("select"), list = el("datalist");
-    const group = el("label",label), folder = el("label","Folder");
+    const node = el("div"), drive = el("select");
+    const group = el("label",label + " catalog");
     drive.id = side;
     driveOptions(drive);
     const initial = first || choices[0]?.id;
     drive.value = (side === "left" ? initial : choices.find(d => d.id !== initial)?.id || initial) || "";
-    input.id = side+"-path";
-    input.placeholder = "Entire catalog";
-    input.autocomplete = "off";
-    list.id = side+"-list";
-    input.setAttribute("list",list.id);
-    if (side === "left") input.value = path;
     group.append(drive);
-    folder.append(input);
-    node.append(group,folder,list);
+    node.append(group);
     roots.append(node);
-    drive.onchange = () => {input.value=""; populate(side);};
-    input.oninput = clearReport;
-    populate(side);
+    const picker = folderPicker(node,side,side === "left" ? path : "");
+    drive.onchange = () => {picker.input.value = ""; picker.refresh();};
+    picker.refresh();
   }
 }
 
@@ -249,30 +255,110 @@ function clearReport() {
   $("#report").replaceChildren();
 }
 
-async function populate(side) {
-  clearReport();
-  const drive = state.drives.find(d => d.id === $("#"+side).value);
-  const list = $("#"+side+"-list");
-  list.replaceChildren();
-  if (!drive) return;
-  try {
-    const tree = await folders(drive);
-    if (drive.id === $("#"+side).value) {
-      const paths = [...tree.keys()].filter(Boolean).sort();
-      const input = $("#"+side+"-path");
-      const suggest = () => {
-        const needle = input.value.toLowerCase();
-        const matches = [];
-        for (const p of paths) {
-          if (p.toLowerCase().includes(needle)) matches.push(new Option(p,p));
-          if (matches.length === 150) break;
-        }
-        list.replaceChildren(...matches);
-      };
-      input.oninput = () => {clearReport();suggest();};
-      suggest();
+// A searchable list with wrapping paths. Keep the exact catalog spelling,
+// including spaces, when selecting a path or swapping the sides.
+function folderPicker(node, side, value) {
+  const drive = node.querySelector("select");
+  const field = el("div","","folder-field");
+  const label = el("label","Folder");
+  const input = el("input");
+  const list = el("div","","folder-options");
+  const trigger = action("", () => {
+    if (!list.hidden) { close(); return; }
+    input.focus();
+    show("");
+  }, "folder-trigger");
+  trigger.setAttribute("aria-label","Browse " + side + " folders");
+  trigger.tabIndex = -1;
+  input.id = label.htmlFor = side+"-path";
+  input.placeholder = "Entire catalog";
+  input.value = value;
+  input.autocomplete = "off";
+  input.setAttribute("role","combobox");
+  input.setAttribute("aria-autocomplete","list");
+  list.id = side+"-list";
+  list.setAttribute("role","listbox");
+  input.setAttribute("aria-controls",list.id);
+  field.append(input,trigger,list);
+  node.append(label,field);
+  let paths = [], selected = -1, revision = 0;
+
+  function close() {
+    list.hidden = true;
+    input.removeAttribute("aria-activedescendant");
+    input.setAttribute("aria-expanded","false");
+    selected = -1;
+  }
+
+  function choose(path) {
+    input.value = path;
+    input.title = path;
+    input.focus();
+    close();
+    clearReport();
+  }
+
+  function show(query) {
+    close();
+    const needle = query.toLowerCase();
+    const options = [];
+    for (const path of paths) {
+      if (!path.toLowerCase().includes(needle)) continue;
+      const option = el("div",path || "Entire catalog","folder-option");
+      option.setAttribute("role","option");
+      option.id = list.id + "-" + options.length;
+      option.onclick = () => choose(path);
+      options.push(option);
+      if (options.length === 150) break;
     }
-  } catch (e) { showToast(e.message); }
+    list.replaceChildren(...options);
+    if (!options.length) list.append(el("p","No matching folder","subtle"));
+    list.hidden = false;
+    list.scrollTop = 0;
+    input.setAttribute("aria-expanded","true");
+  }
+
+  async function refresh() {
+    const rev = ++revision;
+    const d = state.drives.find(item => item.id === drive.value);
+    close();
+    clearReport();
+    paths = [];
+    input.title = input.value;
+    input.disabled = trigger.disabled = !d;
+    if (!d) return;
+    try {
+      const tree = await folders(d);
+      if (rev !== revision) return;
+      paths = [...tree.keys()].sort();
+      if (!list.hidden) show(input.value);
+    } catch (e) { showToast(e.message); }
+  }
+  drive.addEventListener("refresh-folders",refresh);
+  field.onfocusout = e => { if (!field.contains(e.relatedTarget)) close(); };
+  list.onmousedown = trigger.onmousedown = e => e.preventDefault();
+  input.onclick = () => show(input.value);
+  input.oninput = () => {clearReport(); input.title = input.value; show(input.value);};
+  input.onkeydown = e => {
+    if (e.key === "Escape") { close(); return; }
+    if (e.key === "Enter") {
+      if (selected >= 0) {e.preventDefault();list.children[selected].click();}
+      else close();
+      return;
+    }
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+    e.preventDefault();
+    if (list.hidden) show(input.value);
+    const options = list.querySelectorAll(".folder-option");
+    if (!options.length) return;
+    if (selected >= 0) options[selected].setAttribute("aria-selected","false");
+    selected = Math.max(0, Math.min(options.length-1, selected + (e.key === "ArrowDown" ? 1 : -1)));
+    const option = options[selected];
+    option.setAttribute("aria-selected","true");
+    input.setAttribute("aria-activedescendant",option.id);
+    option.scrollIntoView({block:"nearest",behavior:"instant"});
+  };
+  return {input,refresh};
 }
 
 const categories = {missing:"Source only", extra:"Backup only", changed:"Changed", unknown:"Unverified", equal:"Equal files", folder:"Shared folders"};
@@ -354,8 +440,7 @@ function bindExplorer() {
     loadEntries(state.currentPath);
   });
   $("#compare-here").onclick = () => {
-    showView("compare");
-    initComparison(state.selectedDrive.id,state.currentPath);
+    showView("compare",state.selectedDrive.id,state.currentPath);
   };
   $("#compare-form").onsubmit = e => { e.preventDefault(); compareFolders(); };
   $("#swap").onclick = () => {
@@ -363,7 +448,7 @@ function bindExplorer() {
       const a = $("#left"+suffix), b = $("#right"+suffix);
       [a.value,b.value] = [b.value,a.value];
     }
-    populate("left"); populate("right");
+    for (const id of ["#left","#right"]) $(id).dispatchEvent(new Event("refresh-folders"));
   };
   $("#dup-scope").onchange = $("#dup-drive").onchange = () => loadDuplicates();
   $$("[data-dismiss]").forEach(b => b.onclick = () => b.closest("dialog").close());

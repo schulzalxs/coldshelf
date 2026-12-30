@@ -84,12 +84,13 @@ async function copyPath(path, pathNode) {
   }
 }
 
-function showView(name) {
+function showView(name, source, folder) {
+  if (!$("#view-" + name)?.classList.contains("active")) window.scrollTo({ top: 0, behavior: "instant" });
   $$(".view").forEach((view) => view.classList.toggle("active", view.id === `view-${name}`));
   $$(".nav-item").forEach((button) => button.classList.toggle("active", button.dataset.view === name));
   if (name === "search") setTimeout(() => $("#search-stage-input").focus(), 60);
   if (name === "duplicates") initDuplicates();
-  if (name === "compare") initComparison();
+  if (name === "compare") initComparison(source, folder);
   history.replaceState(null, "", `#${name}`);
 }
 
@@ -202,7 +203,8 @@ async function openDrive(id, path = "") {
   expanded = new Set([""]);
   $("#drive-title").textContent = drive.name;
   $("#drive-id").textContent = "Offline drive · " + drive.id;
-  $("#drive-meta").textContent = `${formatCount(drive.file_count)} files · ${formatBytes(drive.total_bytes)} · ${drive.tags.length ? drive.tags.join(" · ") : "untagged"}`;
+  const tags = drive.tags.filter(tag => !tag.startsWith("serial:"));
+  $("#drive-meta").textContent = [formatCount(drive.file_count) + " files",formatBytes(drive.total_bytes),...tags].join(" · ");
   $("#drive-location").textContent = drive.location || "Not recorded";
   $("#drive-last-scan").textContent = formatDate(drive.last_scanned_at);
   $("#drive-catalog-id").textContent = drive.id;
@@ -210,6 +212,7 @@ async function openDrive(id, path = "") {
     ? drive.fingerprint.slice(7) : "Not identified";
   $("#drive-label").href = `/api/drives/${encodeURIComponent(id)}/label.svg`;
   $("#history-panel").classList.add("hidden");
+  $("#show-history").setAttribute("aria-expanded","false");
   showView("drive");
   await Promise.all([loadEntries(path), loadSnapshots()]);
 }
@@ -231,6 +234,7 @@ async function loadSnapshots() {
 async function toggleHistory() {
   const panel = $("#history-panel");
   panel.classList.toggle("hidden");
+  $("#show-history").setAttribute("aria-expanded", !panel.classList.contains("hidden"));
   if (panel.classList.contains("hidden")) return;
   const complete = state.snapshots.filter((snapshot) => snapshot.status === "complete");
   panel.innerHTML = `<div class="panel-heading"><div><p class="eyebrow">Change memory</p><h2>Snapshot history</h2></div>${complete.length >= 2 ? '<button id="compare-latest" class="button secondary">Compare latest two</button>' : ""}</div>

@@ -3,7 +3,9 @@ package server_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -126,5 +128,41 @@ func TestRescanRejectsWrongVolume(t *testing.T) {
 	srv.Handler().ServeHTTP(w, req)
 	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "volume:1111") {
 		t.Fatalf("expected volume mismatch, got %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestEmbeddedUIAssetVersions(t *testing.T) {
+	db, err := catalog.Open(filepath.Join(t.TempDir(), "ui.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	srv, err := server.New(db, "dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	get := func(path string) *httptest.ResponseRecorder {
+		res := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(res, httptest.NewRequest("GET", "http://localhost/"+path, nil))
+		return res
+	}
+	home := get("")
+	if home.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("stale HTML could reference an older bundle")
+	}
+	for _, name := range []string{"app.js", "styles.css", "explorer.js", "explorer.css"} {
+		asset := get(name)
+		hash := sha256.Sum256(asset.Body.Bytes())
+		link := fmt.Sprintf("%s?v=%x", name, hash[:8])
+		if !strings.Contains(home.Body.String(), `"/`+link+`"`) {
+			t.Errorf("missing asset link %q", link)
+		}
+		current := get(link)
+		if current.Code != 200 || current.Header().Get("Cache-Control") != "no-cache" || !bytes.Equal(current.Body.Bytes(), asset.Body.Bytes()) {
+			t.Errorf("wrong response for %s", link)
+		}
+	}
+	if get("missing.js").Code != 404 {
+		t.Fatal("missing scripts must not return HTML")
 	}
 }

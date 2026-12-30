@@ -13,13 +13,15 @@
 .file-pane .table-wrap {overflow:auto}
 #folder-tree,.comparison-bars,.group-row,.tiles {border:1px solid var(--line);border-radius:var(--radius);background:var(--surface)}
 #folder-tree {max-height:74vh;overflow:auto;position:sticky;top:12px;padding:9px}
-.branch {display:grid;align-items:center;grid-template-columns:24px minmax(90px,1fr) auto;border-radius:8px;min-height:35px;padding-right:8px}
+.branch {display:grid;align-items:center;grid-template-columns:21px minmax(0,1fr) auto;border-radius:8px;min-height:35px;padding-right:8px}
 .branch:hover,.group-row:hover,.bar-row:not(:disabled):hover {background:var(--paper-2)}
 .branch.current {background:var(--acid)}
 .branch small,.map-caption,.group-row code,.pager {color:#556056;font-size:12px}
 .branch button:first-child {text-align:center;font-size:17px}
 .branch button:disabled {visibility:hidden}
-.branch button:nth-child(2),.tile strong,.tile span {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.branch button:nth-child(2) {padding: 7px 5px; font-size: 12px; line-height: 1.4; overflow-wrap: anywhere}
+.branch small {white-space: nowrap; font-variant-numeric: tabular-nums}
+.tile strong,.tile span {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tiles {height:clamp(250px,38vh,450px);position:relative;overflow:hidden}
 .tile {position:absolute;overflow:hidden;padding:0;background:#aecbd0;border:2px solid var(--surface);border-radius:10px;text-align:left}
 .tile:nth-child(5n+2) {background:#d4e6a0}
@@ -28,6 +30,11 @@
 .tile:nth-child(5n) {background:#e3d6ad}
 .tile:hover,.tile:focus-visible {box-shadow:inset 0 0 0 3px var(--ink)}
 .tile strong,.tile span {margin:3px 10px;font-size:13px}
+.tile strong {font-size:clamp(14px,1.5vw,19px)}
+.tile span {font-variant-numeric:tabular-nums}
+.map-key {display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+.map-key button {max-width:100%;padding:7px 10px;border:1px solid var(--line);background:var(--surface);font-size:12px;border-radius:9px}
+.map-key button::before {content:"";display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:6px;background:var(--swatch)}
 .tile span {font-size:12px}
 .map-caption {min-height:1.5em;overflow-wrap:anywhere}
 .pager {justify-content:center;margin:9px auto}
@@ -38,11 +45,148 @@
 #locations code {user-select:all}
 .scan-dialog label.retire {display:flex;align-items:center;font-size:13px}
 .scan-dialog .retire input {width:20px;height:20px}
-#roots {display:grid;grid-template-columns:1fr 1fr;gap:16px}
-#roots>* {min-width:0}
-#roots label {display:block;margin-bottom:12px;font-size:12px;font-weight:700}
-#roots select,#roots input,.tools select {background:var(--surface);font-size:14px;border:1px solid var(--line);border-radius:9px;margin-top:6px;padding:10px;width:100%;min-width:0}
-.tools select {width:auto;max-width:100%;margin:0}
+#compare-form,.dup-filters {
+  margin: 26px 0 16px;
+  padding: clamp(16px, 2vw, 28px);
+  background: var(--surface);
+}
+#roots,.dup-filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+#roots > div {min-width: 0}
+#roots label,.dup-filters label {
+  display: block;
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 700;
+  min-width: 0;
+}
+#roots label + label {margin-top: 18px}
+#roots select,#roots input,.dup-filters select {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: 46px;
+  border: 1px solid #cfcabb;
+  border-radius: 10px;
+  background-color: white;
+  margin: 8px 0 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink);
+  padding: 0 42px 0 13px;
+  text-overflow: ellipsis;
+}
+#roots select,.dup-filters select,.folder-trigger {
+  appearance: none;
+  cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath fill='none' stroke='%23354139' stroke-width='1.6' stroke-linecap='round' d='m3 6 5 5 5-5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 14px center;
+}
+#roots :is(select,input):focus,.dup-filters select:focus {
+  border-color: var(--ink);
+  outline: 3px solid #d7ff6470;
+}
+.dup-filters select:disabled {cursor: default; opacity: .6}
+#dup-count {margin-top: 28px}
+#duplicate-list {margin-top: 14px; gap: 9px}
+#view-duplicates .subtle,.compare-footer .subtle {font-size: 13px; line-height: 1.55; color: #525e55}
+.compare-footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.compare-footer .subtle {flex: 1 1 210px}
+.folder-field {position: relative}
+.folder-trigger {
+  color: transparent;
+  position: absolute;
+  right: 1px;
+  top: 1px;
+  width: 42px;
+  height: 44px;
+  padding-bottom: 8px;
+  border: 0;
+  border-radius: 9px;
+  background-color: transparent;
+  font-size: 20px;
+}
+.folder-trigger:hover {background-color: var(--paper)}
+.folder-options {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  width: 100%;
+  z-index: 4;
+  max-height: min(255px, 38vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: white;
+  padding: 6px;
+  box-shadow: var(--shadow);
+}
+.folder-option {font-size: 13px; padding: 10px; border-radius: 7px; overflow-wrap: anywhere; cursor: pointer}
+.folder-option:hover,.folder-option[aria-selected=true] {background: var(--acid)}
+#history-panel {margin: 16px 0 22px}
+#show-history[aria-expanded=true] {background: var(--ink);color: white}
+.breadcrumbs,.browser-toolbar,.drive-card-top,.drive-card-stats {flex-wrap: wrap}
+.breadcrumbs button,.drive-detail-head h1,.drive-card h3,.drive-card .location {overflow-wrap: anywhere}
+.drive-detail-head > div {min-width: 0}
+#view-drive {padding-top: 27px}
+#drive-title {font-size: clamp(34px,3.5vw,52px);line-height: 1.05}
+#drive-meta {font-size: 14px}
+.drive-detail-head .hero-actions {flex-shrink: 0}
+#view-drive .drive-info-strip {margin: 21px 0}
+@media(max-width: 1020px){
+  #explorer.split {grid-template-columns: minmax(0,1fr)}
+  #folder-tree {max-height: 40vh; position: static}
+}
+.drive-info-strip {grid-template-columns: repeat(5,minmax(0,1fr))}
+.drive-info-strip > div {padding: 16px}
+.drive-info-strip .text-button {font-size: 12px; margin-top: 6px}
+.drive-nav button {grid-template-columns: 10px minmax(0,1fr)}
+.drive-nav button span:last-child {white-space: normal; overflow-wrap: anywhere}
+.file-pane .file-name {white-space: normal; min-width: 120px; max-width: 45ch}
+.file-pane th,.file-pane td {padding: 12px}
+.file-pane .hash-cell {white-space: nowrap}
+.file-pane table {table-layout: auto}
+@media (max-width:1100px) {
+  #roots {grid-template-columns: minmax(0,1fr)}
+  .drive-detail-head {align-items: start; flex-direction: column; gap: 16px}
+  .drive-info-strip {grid-template-columns: repeat(3,minmax(0,1fr))}
+  .drive-info-strip > div {border-right: 0}
+}
+@media (max-width:970px) {
+  .dup-filters {grid-template-columns: minmax(0,1fr)}
+  .drive-info-strip {grid-template-columns: repeat(2,minmax(0,1fr))}
+}
+@media (max-width:620px) {
+  .compare-footer .subtle {flex-basis: 100%}
+  .drive-info-strip {grid-template-columns: minmax(0,1fr)}
+  .drive-info-strip > div {padding: 10px 14px}
+  .browser-toolbar {gap: 8px}
+  .tools .button:last-child {margin-left: 0}
+  .snapshot-row {grid-template-columns: auto 1fr; gap: 8px}
+  .snapshot-row .status-chip {grid-column: 2}
+  .panel-heading {align-items: start;flex-wrap: wrap}
+  .file-pane thead {display: none}
+  .file-pane table,.file-pane tbody {display: block}
+  .file-pane tr {display: grid; grid-template-columns: 1fr auto auto; padding: 10px; gap: 6px; border-bottom: 1px solid var(--line)}
+  .file-pane td {padding: 0; border: 0; min-width: 0; font-size: 12px}
+  .file-pane td:first-child,.file-pane td:last-child {grid-column: 1 / -1; max-width: none}
+  .file-pane .file-name {max-width: none}
+  .file-pane .hash-cell {white-space: normal; overflow-wrap: anywhere}
+  #copies-dialog {padding: 18px}
+}
 #report {margin:30px 0}
 .legend {margin:14px 0}
 .key {font-size:12px;text-align:center;white-space:nowrap}
@@ -62,10 +206,8 @@
 .bar span {min-width:3px}
 .group-row {grid-template-columns:1fr 105px 90px 110px 16px;padding:14px 19px}
 .difference {grid-template-columns:125px 1fr auto auto;border-top:1px solid var(--line);font-size:13px}
-@media(min-width:1000px){.drive-info-strip {grid-template-columns:repeat(5,minmax(0,1fr))}}
+
 @media(max-width:900px){
-  #roots,#explorer.split {grid-template-columns:1fr}
-  #folder-tree {max-height:40vh;position:static}
   .group-row,.difference {grid-template-columns:1fr 1fr}
   .group-row div,.difference code {grid-column:1 / -1}
   .group-row>span:last-child {display:none}

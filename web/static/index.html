@@ -128,8 +128,9 @@
           </div>
           <div class="browser-toolbar">
             <div id="breadcrumbs" class="breadcrumbs"></div>
-            <div><button id="show-history" class="button ghost">Snapshot history</button></div>
+            <div><button id="show-history" aria-expanded="false" aria-controls="history-panel" class="button ghost">Snapshot history</button></div>
           </div>
+          <div id="history-panel" class="panel history-panel hidden"></div>
           <div class="tools">
             <div class="switch" id="modes"><button aria-pressed="true">List</button><button aria-pressed="false">Tree</button><button aria-pressed="false">Treemap</button></div>
             <span id="folder-summary" class="subtle"></span>
@@ -139,25 +140,28 @@
           <div id="explorer"><aside id="folder-tree" hidden aria-label="Folder tree"></aside><div class="file-pane">
           <div class="table-wrap"><table><thead><tr><th>Name</th><th>Type</th><th>Size</th><th>Modified</th><th>Fingerprint</th></tr></thead><tbody id="entry-results"></tbody></table></div>
           <div id="file-pages" class="pager"></div></div></div>
-          <div id="history-panel" class="panel history-panel hidden"></div>
         </section>
 
         <section id="view-duplicates" class="view" aria-labelledby="duplicates-title">
           <div class="page-heading"><p class="eyebrow">Byte-for-byte certainty</p><h1 id="duplicates-title">Exact duplicates</h1><p>Only files with complete SHA-256 hashes appear here. Quick fingerprints are deliberately excluded.</p></div>
-          <div class="tools">
-            <select id="dup-scope" aria-label="Group filter"><option value="within">Repeated on one medium</option><option value="across">Across media</option><option value="all">All repeated hashes</option></select>
-            <select id="dup-drive" aria-label="Limit to one catalog"></select>
-            <span class="subtle" id="dup-count"></span>
+          <div class="panel dup-filters">
+            <label>Show<select id="dup-scope" aria-label="Group filter"><option value="within">Repeated on one medium</option><option value="across">Across media</option><option value="all">All repeated hashes</option></select></label>
+            <label>Catalog<select id="dup-drive" aria-label="Limit to one catalog"></select></label>
           </div>
           <p class="subtle">Copies across disks may be intentional. Without a serial, we group by volume UUID or catalog ID. Overlapping scan roots may count the same file twice.</p>
+          <p id="dup-count" class="eyebrow" aria-live="polite"></p>
           <div id="duplicate-list" class="duplicate-list"></div>
         </section>
         <section id="view-compare" class="view" aria-labelledby="compare-heading">
           <div class="page-heading"><p class="eyebrow">Latest snapshots</p><h1 id="compare-heading">Compare folders</h1>
-          <p>Choose two roots. Everything above them is ignored. Each relative path is checked by size and full SHA-256.</p></div>
+          <p>Choose one folder on each side. ColdShelf compares relative paths, sizes and full SHA-256 hashes.</p></div>
           <form id="compare-form" class="panel">
             <div id="roots"></div>
-            <div class="tools"><button class="button primary">Compare</button><button type="button" class="button ghost" id="swap">⇄ Swap sides</button></div>
+            <div class="compare-footer">
+              <span id="compare-hint" class="subtle" aria-live="polite"></span>
+              <button type="button" class="button ghost" id="swap">⇄ Swap sides</button>
+              <button class="button primary">Compare</button>
+            </div>
           </form>
           <div id="report" aria-live="polite"></div>
         </section>
